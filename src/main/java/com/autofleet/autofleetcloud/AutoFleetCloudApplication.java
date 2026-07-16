@@ -2,12 +2,12 @@ package com.autofleet.autofleetcloud;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 
 @SpringBootApplication
+@EnableJpaAuditing
 public class AutoFleetCloudApplication {
-
     public static void main(String[] args) {
         SpringApplication.run(AutoFleetCloudApplication.class, args);
     }
-
 }
