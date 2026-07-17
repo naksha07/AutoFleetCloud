@@ -8,5 +8,5 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class AlertResolveRequest {
-    private String resolutionNote; // optional
+    private String resolutionNote;
 }

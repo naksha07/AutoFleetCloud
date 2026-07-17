@@ -20,7 +20,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 @Configuration
 @EnableWebSecurity
-@EnableMethodSecurity  // Enables @PreAuthorize annotations
+@EnableMethodSecurity   // Needed for @PreAuthorize
 @RequiredArgsConstructor
 public class SecurityConfig {
 
@@ -32,32 +32,34 @@ public class SecurityConfig {
         http
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
-                        // ===== PUBLIC ENDPOINTS (no authentication required) =====
+                        // ===== Public endpoints =====
                         .requestMatchers(
-                                "/api/v1/auth/**",          // Register, Login
-                                "/swagger-ui/**",           // Swagger UI
+                                "/api/v1/auth/**",
+                                "/swagger-ui/**",
                                 "/swagger-ui.html",
-                                "/api-docs/**",             // OpenAPI docs
+                                "/api-docs/**",
                                 "/v3/api-docs/**",
-                                "/actuator/**"              // Health checks
+                                "/actuator/**"
                         ).permitAll()
 
-                        // ===== VEHICLE ENDPOINTS with RBAC =====
+                        // ===== Vehicles =====
                         .requestMatchers(HttpMethod.POST, "/api/vehicles").hasAnyRole("ADMIN", "USER")
                         .requestMatchers(HttpMethod.PUT, "/api/vehicles/**").hasAnyRole("ADMIN", "USER")
                         .requestMatchers(HttpMethod.DELETE, "/api/vehicles/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/vehicles/**").hasAnyRole("ADMIN", "USER")
 
-                        // ===== TELEMETRY ENDPOINTS =====
+                        // ===== Telemetry =====
                         .requestMatchers("/api/telemetry/**").hasAnyRole("ADMIN", "USER")
 
-                        // ===== ALERT ENDPOINTS =====
+                        // ===== Alerts =====
                         .requestMatchers("/api/alerts/**").hasAnyRole("ADMIN", "USER")
 
-                        // ===== DASHBOARD ENDPOINTS (NEW) =====
+                        // ===== Dashboard (including /api/dashboard/**) =====
                         .requestMatchers("/api/dashboard/**").hasAnyRole("ADMIN", "USER")
 
-                        // ===== ALL OTHER REQUESTS =====
+                        // ===== DTC =====
+                        .requestMatchers("/api/dtc/**").hasAnyRole("ADMIN", "USER")
+
                         .anyRequest().authenticated()
                 )
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

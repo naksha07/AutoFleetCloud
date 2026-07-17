@@ -4,10 +4,16 @@ import com.autofleet.autofleetcloud.alert.dto.AlertResponse;
 import com.autofleet.autofleetcloud.alert.mapper.AlertMapper;
 import com.autofleet.autofleetcloud.alert.repository.AlertRepository;
 import com.autofleet.autofleetcloud.dashboard.dto.*;
+import com.autofleet.autofleetcloud.dtc.dto.DtcResponse;
+import com.autofleet.autofleetcloud.dtc.dto.DtcStatsResponse;
+import com.autofleet.autofleetcloud.dtc.mapper.DtcMapper;
+import com.autofleet.autofleetcloud.dtc.repository.DtcRepository;
+import com.autofleet.autofleetcloud.dtc.service.DtcService;
 import com.autofleet.autofleetcloud.entity.User;
 import com.autofleet.autofleetcloud.entity.Vehicle;
 import com.autofleet.autofleetcloud.enums.AlertSeverity;
 import com.autofleet.autofleetcloud.enums.AlertStatus;
+import com.autofleet.autofleetcloud.enums.DtcStatus;
 import com.autofleet.autofleetcloud.enums.VehicleStatus;
 import com.autofleet.autofleetcloud.repository.UserRepository;
 import com.autofleet.autofleetcloud.telemetry.dto.TelemetryResponse;
@@ -29,30 +35,48 @@ import java.util.stream.Collectors;
 @Slf4j
 public class DashboardService {
 
+    // ===== Repositories =====
     private final VehicleRepository vehicleRepository;
     private final TelemetryRepository telemetryRepository;
     private final AlertRepository alertRepository;
+    private final DtcRepository dtcRepository;
     private final UserRepository userRepository;
+
+    // ===== Mappers =====
     private final TelemetryMapper telemetryMapper;
     private final AlertMapper alertMapper;
+    private final DtcMapper dtcMapper;
 
+    // ===== Services =====
+    private final DtcService dtcService;
+
+    // -------------------------------------------------------------------------
+    // Helper: get currently authenticated user
+    // -------------------------------------------------------------------------
     private User getCurrentUser() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
+        log.info("🔍 Fetching user from DB with username: {}", username);
         return userRepository.findByUsername(username)
-                .orElseThrow(() -> new RuntimeException("Authenticated user not found"));
+                .orElseThrow(() -> {
+                    log.error("❌ User not found with username: {}", username);
+                    return new RuntimeException("Authenticated user not found");
+                });
     }
 
-    // ---------- Fleet Overview (ADMIN only or for all vehicles if user is ADMIN) ----------
+    // -------------------------------------------------------------------------
+    // 1. Fleet Overview
+    // -------------------------------------------------------------------------
     public FleetOverviewResponse getFleetOverview() {
-        log.info("Generating fleet overview");
+        log.info("📊 Generating fleet overview");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
-        // For simplicity: if user is ADMIN, we could fetch all vehicles – but we'll restrict to user's vehicles.
+
         long totalVehicles = vehicleRepository.countByOwnerId(userId);
         long online = vehicleRepository.countByOwnerIdAndStatus(userId, VehicleStatus.ONLINE);
         long offline = vehicleRepository.countByOwnerIdAndStatus(userId, VehicleStatus.OFFLINE);
         long activeAlerts = alertRepository.countActiveAlertsForUser(userId);
-        long criticalAlerts = alertRepository.countByOwnerIdAndSeverityAndStatus(userId, AlertSeverity.CRITICAL, AlertStatus.ACTIVE);
+        long criticalAlerts = alertRepository.countByOwnerIdAndSeverityAndStatus(
+                userId, AlertSeverity.CRITICAL, AlertStatus.ACTIVE);
         long telemetryCount = telemetryRepository.countByOwnerId(userId);
 
         return FleetOverviewResponse.builder()
@@ -65,11 +89,14 @@ public class DashboardService {
                 .build();
     }
 
-    // ---------- Telemetry Statistics (aggregate) ----------
+    // -------------------------------------------------------------------------
+    // 2. Telemetry Statistics (aggregated averages)
+    // -------------------------------------------------------------------------
     public TelemetryStatisticsResponse getTelemetryStatistics() {
-        log.info("Calculating telemetry statistics");
+        log.info("📊 Calculating telemetry statistics");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
+
         return TelemetryStatisticsResponse.builder()
                 .averageSpeed(telemetryRepository.averageSpeedForUser(userId))
                 .averageFuel(telemetryRepository.averageFuelForUser(userId))
@@ -79,32 +106,59 @@ public class DashboardService {
                 .build();
     }
 
-    // ---------- Alert Statistics ----------
+    // -------------------------------------------------------------------------
+    // 3. Alert Statistics
+    // -------------------------------------------------------------------------
     public AlertStatisticsResponse getAlertStatistics() {
-        log.info("Calculating alert statistics");
+        log.info("📊 Calculating alert statistics");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
+
         return AlertStatisticsResponse.builder()
-                .critical(alertRepository.countByOwnerIdAndSeverityAndStatus(userId, AlertSeverity.CRITICAL, AlertStatus.ACTIVE))
-                .high(alertRepository.countByOwnerIdAndSeverityAndStatus(userId, AlertSeverity.HIGH, AlertStatus.ACTIVE))
-                .medium(alertRepository.countByOwnerIdAndSeverityAndStatus(userId, AlertSeverity.MEDIUM, AlertStatus.ACTIVE))
-                .low(alertRepository.countByOwnerIdAndSeverityAndStatus(userId, AlertSeverity.LOW, AlertStatus.ACTIVE))
-                .resolved(alertRepository.countByOwnerIdAndStatus(userId, AlertStatus.RESOLVED))
+                .critical(alertRepository.countByOwnerIdAndSeverityAndStatus(
+                        userId, AlertSeverity.CRITICAL, AlertStatus.ACTIVE))
+                .high(alertRepository.countByOwnerIdAndSeverityAndStatus(
+                        userId, AlertSeverity.HIGH, AlertStatus.ACTIVE))
+                .medium(alertRepository.countByOwnerIdAndSeverityAndStatus(
+                        userId, AlertSeverity.MEDIUM, AlertStatus.ACTIVE))
+                .low(alertRepository.countByOwnerIdAndSeverityAndStatus(
+                        userId, AlertSeverity.LOW, AlertStatus.ACTIVE))
+                .resolved(alertRepository.countByOwnerIdAndStatus(
+                        userId, AlertStatus.RESOLVED))
                 .build();
     }
 
-    // ---------- Vehicle Dashboard ----------
+    // -------------------------------------------------------------------------
+    // 4. Vehicle Dashboard (single vehicle – includes DTCs)
+    // -------------------------------------------------------------------------
     public VehicleDashboardResponse getVehicleDashboard(String vehicleId) {
-        log.info("Generating dashboard for vehicle: {}", vehicleId);
+        log.info("🚗 Generating dashboard for vehicle: {}", vehicleId);
+
+        // 1. Get current user
         User currentUser = getCurrentUser();
+        log.info("🆔 Current user ID: {}", currentUser.getId());
+
+        // 2. Get vehicle
         Vehicle vehicle = vehicleRepository.findByVehicleId(vehicleId)
-                .orElseThrow(() -> new RuntimeException("Vehicle not found: " + vehicleId));
+                .orElseThrow(() -> {
+                    log.error("❌ Vehicle not found with vehicleId: {}", vehicleId);
+                    return new RuntimeException("Vehicle not found: " + vehicleId);
+                });
+        log.info("🚗 Vehicle found: ID={}, Owner ID={}", vehicle.getId(), vehicle.getOwner().getId());
+
+        // 3. Ownership check
         if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
+            log.error("❌ Ownership mismatch! Current user ID: {}, Vehicle owner ID: {}",
+                    currentUser.getId(), vehicle.getOwner().getId());
             throw new RuntimeException("You don't own this vehicle");
         }
+        log.info("✅ Ownership verified");
 
-        // Latest telemetry
-        var latestTelemetry = telemetryRepository.findTopByVehicleOrderByTimestampDesc(vehicle)
+        Long vehiclePk = vehicle.getId();
+
+        // ---- Latest telemetry ----
+        LatestTelemetryForVehicleDto latestTelemetry = telemetryRepository
+                .findTopByVehicleOrderByTimestampDesc(vehicle)
                 .map(t -> LatestTelemetryForVehicleDto.builder()
                         .speed(t.getSpeed())
                         .engineTemperature(t.getEngineTemperature())
@@ -118,19 +172,27 @@ public class DashboardService {
                         .build())
                 .orElse(null);
 
-        // Active alerts for this vehicle
-        List<AlertResponse> activeAlerts = alertRepository.findAllByVehicleAndStatus(vehicle, AlertStatus.ACTIVE, Pageable.unpaged())
+        // ---- Active Alerts ----
+        List<AlertResponse> activeAlerts = alertRepository
+                .findAllByVehicleAndStatus(vehicle, AlertStatus.ACTIVE, Pageable.unpaged())
                 .map(alertMapper::toResponse)
                 .getContent();
 
-        // Statistics for this vehicle (optional)
-        Long vehicleIdLong = vehicle.getId();
+        // ---- Active DTCs ----
+        List<DtcResponse> activeDtcs = dtcRepository
+                .findAllByVehicleAndStatus(vehicle, DtcStatus.OPEN)
+                .stream()
+                .map(dtcMapper::toResponse)
+                .collect(Collectors.toList());
+        log.info("📋 Found {} active DTCs for vehicle {}", activeDtcs.size(), vehicleId);
+
+        // ---- Statistics for this vehicle ----
         TelemetryStatisticsResponse stats = TelemetryStatisticsResponse.builder()
-                .averageSpeed(telemetryRepository.averageSpeedForVehicle(vehicleIdLong))
-                .averageFuel(telemetryRepository.averageFuelForVehicle(vehicleIdLong))
-                .averageBattery(telemetryRepository.averageBatteryForVehicle(vehicleIdLong))
-                .averageEngineTemperature(telemetryRepository.averageEngineTemperatureForVehicle(vehicleIdLong))
-                .averageRpm(telemetryRepository.averageRpmForVehicle(vehicleIdLong))
+                .averageSpeed(telemetryRepository.averageSpeedForVehicle(vehiclePk))
+                .averageFuel(telemetryRepository.averageFuelForVehicle(vehiclePk))
+                .averageBattery(telemetryRepository.averageBatteryForVehicle(vehiclePk))
+                .averageEngineTemperature(telemetryRepository.averageEngineTemperatureForVehicle(vehiclePk))
+                .averageRpm(telemetryRepository.averageRpmForVehicle(vehiclePk))
                 .build();
 
         return VehicleDashboardResponse.builder()
@@ -138,28 +200,66 @@ public class DashboardService {
                 .status(vehicle.getStatus())
                 .latestTelemetry(latestTelemetry)
                 .activeAlerts(activeAlerts)
+                .dtcs(activeDtcs)
                 .statistics(stats)
                 .build();
     }
 
-    // ---------- Recent Activity ----------
+    // -------------------------------------------------------------------------
+    // 5. Recent Activity Feed
+    // -------------------------------------------------------------------------
     public RecentActivityResponse getRecentActivity(int limit) {
-        log.info("Fetching recent activity");
+        log.info("📋 Fetching recent activity (limit: {})", limit);
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
         Pageable pageable = PageRequest.of(0, limit);
 
-        List<TelemetryResponse> recentTelemetry = telemetryRepository.findRecentTelemetryByOwnerId(userId, pageable)
+        List<TelemetryResponse> recentTelemetry = telemetryRepository
+                .findRecentTelemetryByOwnerId(userId, pageable)
                 .map(telemetryMapper::toResponse)
                 .getContent();
 
-        List<AlertResponse> recentAlerts = alertRepository.findRecentAlertsByOwnerId(userId, pageable)
+        List<AlertResponse> recentAlerts = alertRepository
+                .findRecentAlertsByOwnerId(userId, pageable)
                 .map(alertMapper::toResponse)
                 .getContent();
 
         return RecentActivityResponse.builder()
                 .recentTelemetry(recentTelemetry)
                 .recentAlerts(recentAlerts)
+                .build();
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. DTC Statistics
+    // -------------------------------------------------------------------------
+    public DtcStatsResponse getDtcStats() {
+        log.info("📊 Calculating DTC statistics");
+        User currentUser = getCurrentUser();
+        Long userId = currentUser.getId();
+
+        long active = dtcService.countActiveDtcsForUser(userId);
+        long resolved = dtcService.countByOwnerIdAndStatus(userId, DtcStatus.RESOLVED);
+
+        long critical = dtcService.countByOwnerIdAndSeverityAndStatus(
+                userId, AlertSeverity.CRITICAL, DtcStatus.OPEN);
+        long high = dtcService.countByOwnerIdAndSeverityAndStatus(
+                userId, AlertSeverity.HIGH, DtcStatus.OPEN);
+        long medium = dtcService.countByOwnerIdAndSeverityAndStatus(
+                userId, AlertSeverity.MEDIUM, DtcStatus.OPEN);
+        long low = dtcService.countByOwnerIdAndSeverityAndStatus(
+                userId, AlertSeverity.LOW, DtcStatus.OPEN);
+
+        long total = active + resolved;
+
+        return DtcStatsResponse.builder()
+                .active(active)
+                .resolved(resolved)
+                .critical(critical)
+                .high(high)
+                .medium(medium)
+                .low(low)
+                .total(total)
                 .build();
     }
 }

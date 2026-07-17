@@ -24,7 +24,7 @@ public class DiagnosticTroubleCode {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(unique = true)
+    @Column(nullable = false)
     private String code;            // e.g., P0300
 
     private String description;

@@ -3,6 +3,7 @@ package com.autofleet.autofleetcloud.telemetry.service;
 import com.autofleet.autofleetcloud.alert.service.AlertEngine;
 import com.autofleet.autofleetcloud.common.exception.UnauthorizedVehicleAccessException;
 import com.autofleet.autofleetcloud.common.exception.VehicleNotFoundException;
+import com.autofleet.autofleetcloud.dtc.service.DtcEngine;
 import com.autofleet.autofleetcloud.entity.Telemetry;
 import com.autofleet.autofleetcloud.entity.User;
 import com.autofleet.autofleetcloud.entity.Vehicle;
@@ -35,9 +36,8 @@ public class TelemetryService {
     private final UserRepository userRepository;
     private final TelemetryMapper telemetryMapper;
     private final VehicleService vehicleService;
-
-    // NEW: Inject AlertEngine
     private final AlertEngine alertEngine;
+    private final DtcEngine dtcEngine;
 
     private User getCurrentUser() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -49,14 +49,12 @@ public class TelemetryService {
     public TelemetryResponse ingestTelemetry(TelemetryRequest request) {
         log.info("Ingesting telemetry for vehicleId: {}", request.getVehicleId());
 
-        // Rule 1: Vehicle must exist
         Vehicle vehicle = vehicleRepository.findByVehicleId(request.getVehicleId())
                 .orElseThrow(() -> {
                     log.error("Vehicle not found with vehicleId: {}", request.getVehicleId());
                     return new VehicleNotFoundException("Vehicle not found with vehicleId: " + request.getVehicleId());
                 });
 
-        // Rule 2: Current user must own the vehicle
         User currentUser = getCurrentUser();
         if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
             log.warn("User {} attempted to access vehicle {} owned by {}",
@@ -65,21 +63,19 @@ public class TelemetryService {
                     "You do not own this vehicle: " + request.getVehicleId());
         }
 
-        // Rule 3: Save telemetry
         Telemetry telemetry = telemetryMapper.toEntity(request, vehicle);
         Telemetry saved = telemetryRepository.save(telemetry);
         log.info("Telemetry saved with ID: {}", saved.getId());
 
-        // Rule 4: Update vehicle status to ONLINE
         vehicleService.updateVehicleStatusToOnline(request.getVehicleId());
 
-        // **************** NEW: Evaluate Alerts ****************
         alertEngine.evaluateTelemetry(saved);
-        // ****************************************************
+        dtcEngine.evaluateTelemetry(saved);
 
         return telemetryMapper.toResponse(saved);
     }
 
+    // ===== GET LATEST TELEMETRY =====
     public LatestTelemetryResponse getLatestTelemetry(String vehicleId) {
         log.debug("Fetching latest telemetry for vehicleId: {}", vehicleId);
         Vehicle vehicle = vehicleRepository.findByVehicleId(vehicleId)
@@ -96,6 +92,7 @@ public class TelemetryService {
         return telemetryMapper.toLatestResponse(latest);
     }
 
+    // ===== GET LATEST LOCATION =====
     public LocationResponse getLatestLocation(String vehicleId) {
         log.debug("Fetching latest location for vehicleId: {}", vehicleId);
         Vehicle vehicle = vehicleRepository.findByVehicleId(vehicleId)
@@ -112,6 +109,7 @@ public class TelemetryService {
         return telemetryMapper.toLocationResponse(latest);
     }
 
+    // ===== GET TELEMETRY HISTORY =====
     public Page<TelemetryResponse> getTelemetryHistory(String vehicleId, Pageable pageable) {
         log.debug("Fetching telemetry history for vehicleId: {}, page: {}, size: {}",
                 vehicleId, pageable.getPageNumber(), pageable.getPageSize());
@@ -128,6 +126,7 @@ public class TelemetryService {
                 .map(telemetryMapper::toResponse);
     }
 
+    // ===== GET TELEMETRY HISTORY BETWEEN DATES =====
     public Page<TelemetryResponse> getTelemetryHistoryBetweenDates(
             String vehicleId, LocalDateTime start, LocalDateTime end, Pageable pageable) {
         log.debug("Fetching telemetry history between {} and {} for vehicleId: {}", start, end, vehicleId);
