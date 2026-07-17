@@ -1,5 +1,6 @@
 package com.autofleet.autofleetcloud.telemetry.service;
 
+import com.autofleet.autofleetcloud.alert.service.AlertEngine;
 import com.autofleet.autofleetcloud.common.exception.UnauthorizedVehicleAccessException;
 import com.autofleet.autofleetcloud.common.exception.VehicleNotFoundException;
 import com.autofleet.autofleetcloud.entity.Telemetry;
@@ -35,6 +36,9 @@ public class TelemetryService {
     private final TelemetryMapper telemetryMapper;
     private final VehicleService vehicleService;
 
+    // NEW: Inject AlertEngine
+    private final AlertEngine alertEngine;
+
     private User getCurrentUser() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepository.findByUsername(username)
@@ -58,8 +62,7 @@ public class TelemetryService {
             log.warn("User {} attempted to access vehicle {} owned by {}",
                     currentUser.getUsername(), request.getVehicleId(), vehicle.getOwner().getUsername());
             throw new UnauthorizedVehicleAccessException(
-                    "You do not own this vehicle: " + request.getVehicleId()
-            );
+                    "You do not own this vehicle: " + request.getVehicleId());
         }
 
         // Rule 3: Save telemetry
@@ -70,9 +73,9 @@ public class TelemetryService {
         // Rule 4: Update vehicle status to ONLINE
         vehicleService.updateVehicleStatusToOnline(request.getVehicleId());
 
-        // Rule 5: Prepare for Alert Engine (Phase 6 placeholder)
-        // For now, just log – in Phase 6 we will call alertService.processTelemetry(telemetry)
-        log.debug("Alert processing placeholder – telemetry ID: {}", saved.getId());
+        // **************** NEW: Evaluate Alerts ****************
+        alertEngine.evaluateTelemetry(saved);
+        // ****************************************************
 
         return telemetryMapper.toResponse(saved);
     }
@@ -82,7 +85,6 @@ public class TelemetryService {
         Vehicle vehicle = vehicleRepository.findByVehicleId(vehicleId)
                 .orElseThrow(() -> new VehicleNotFoundException("Vehicle not found with vehicleId: " + vehicleId));
 
-        // Ownership check
         User currentUser = getCurrentUser();
         if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
             throw new UnauthorizedVehicleAccessException("You do not own this vehicle: " + vehicleId);

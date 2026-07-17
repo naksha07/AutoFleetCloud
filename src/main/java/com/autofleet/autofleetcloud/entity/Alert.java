@@ -30,7 +30,8 @@ public class Alert {
     @Enumerated(EnumType.STRING)
     private AlertSeverity severity;
 
-    private String type;
+    private String type;          // e.g., "OVERSPEED", "OVERHEATING"
+
     private String message;
 
     @Enumerated(EnumType.STRING)
@@ -40,7 +41,6 @@ public class Alert {
     @Column(updatable = false)
     private LocalDateTime createdAt;
 
-    // Many Alerts belong to one Vehicle
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "vehicle_id")
     private Vehicle vehicle;

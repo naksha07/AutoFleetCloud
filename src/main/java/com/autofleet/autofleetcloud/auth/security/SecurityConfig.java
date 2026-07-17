@@ -1,6 +1,5 @@
 package com.autofleet.autofleetcloud.auth.security;
 
-import com.autofleet.autofleetcloud.auth.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -9,6 +8,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -20,6 +20,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity  // Enables @PreAuthorize annotations
 @RequiredArgsConstructor
 public class SecurityConfig {
 
@@ -31,28 +32,32 @@ public class SecurityConfig {
         http
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
-                        // ===== Public endpoints (no authentication required) =====
+                        // ===== PUBLIC ENDPOINTS (no authentication required) =====
                         .requestMatchers(
-                                "/api/v1/auth/**",
-                                "/swagger-ui/**",
+                                "/api/v1/auth/**",          // Register, Login
+                                "/swagger-ui/**",           // Swagger UI
                                 "/swagger-ui.html",
-                                "/api-docs/**",
+                                "/api-docs/**",             // OpenAPI docs
                                 "/v3/api-docs/**",
-                                "/actuator/**"
+                                "/actuator/**"              // Health checks
                         ).permitAll()
 
-                        // ===== Vehicle endpoints with RBAC =====
+                        // ===== VEHICLE ENDPOINTS with RBAC =====
                         .requestMatchers(HttpMethod.POST, "/api/vehicles").hasAnyRole("ADMIN", "USER")
                         .requestMatchers(HttpMethod.PUT, "/api/vehicles/**").hasAnyRole("ADMIN", "USER")
                         .requestMatchers(HttpMethod.DELETE, "/api/vehicles/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/vehicles/**").hasAnyRole("ADMIN", "USER")
 
-                        // ===== Telemetry endpoints (NEW) =====
-                        // Both ADMIN and USER can ingest and view telemetry
-                        // Ownership is enforced at the Service layer
+                        // ===== TELEMETRY ENDPOINTS =====
                         .requestMatchers("/api/telemetry/**").hasAnyRole("ADMIN", "USER")
 
-                        // ===== All other requests require authentication =====
+                        // ===== ALERT ENDPOINTS =====
+                        .requestMatchers("/api/alerts/**").hasAnyRole("ADMIN", "USER")
+
+                        // ===== DASHBOARD ENDPOINTS (NEW) =====
+                        .requestMatchers("/api/dashboard/**").hasAnyRole("ADMIN", "USER")
+
+                        // ===== ALL OTHER REQUESTS =====
                         .anyRequest().authenticated()
                 )
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
