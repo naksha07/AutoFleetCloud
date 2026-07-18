@@ -7,6 +7,7 @@ import com.autofleet.autofleetcloud.entity.Telemetry;
 import com.autofleet.autofleetcloud.entity.Vehicle;
 import com.autofleet.autofleetcloud.enums.AlertSeverity;
 import com.autofleet.autofleetcloud.enums.AlertStatus;
+import com.autofleet.autofleetcloud.notification.service.NotificationEngine;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -21,11 +22,8 @@ public class AlertEngine {
 
     private final AlertRepository alertRepository;
     private final AlertProperties alertProperties;
+    private final NotificationEngine notificationEngine;  // NEW
 
-    /**
-     * Evaluate a telemetry record against all rules and create alerts if needed.
-     * It avoids creating duplicate active alerts for the same condition.
-     */
     @Transactional
     public void evaluateTelemetry(Telemetry telemetry) {
         Vehicle vehicle = telemetry.getVehicle();
@@ -91,12 +89,8 @@ public class AlertEngine {
         }
     }
 
-    /**
-     * Create a new alert only if there is no active (UNRESOLVED) alert
-     * of the same type for this vehicle.
-     */
     private void createAlertIfNotActive(Vehicle vehicle, String type, AlertSeverity severity, String message) {
-        // Check for an existing active alert of this type
+        // Check for existing active alert of the same type
         Optional<Alert> existingActive = alertRepository
                 .findTopByVehicleAndTypeAndStatusOrderByCreatedAtDesc(vehicle, type, AlertStatus.ACTIVE);
 
@@ -114,7 +108,10 @@ public class AlertEngine {
                 .status(AlertStatus.ACTIVE)
                 .build();
 
-        alertRepository.save(alert);
+        Alert saved = alertRepository.save(alert);
         log.info("Alert created for vehicle {}: {} – {}", vehicle.getVehicleId(), type, message);
+
+        // NEW: Generate notification from alert
+        notificationEngine.processAlert(saved);
     }
 }

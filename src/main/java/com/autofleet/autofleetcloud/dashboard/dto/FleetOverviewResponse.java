@@ -16,4 +16,6 @@ public class FleetOverviewResponse {
     private long activeAlerts;
     private long criticalAlerts;
     private long telemetryRecords;
+    private long unreadNotifications;
+    private long pendingMaintenance;
 }

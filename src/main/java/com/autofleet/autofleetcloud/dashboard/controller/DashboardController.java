@@ -1,7 +1,9 @@
 package com.autofleet.autofleetcloud.dashboard.controller;
 
-import com.autofleet.autofleetcloud.common.response.ApiResult;
+import com.autofleet.autofleetcloud.notification.dto.NotificationStatsResponse;
+import com.autofleet.autofleetcloud.maintenance.dto.MaintenanceStatsResponse;
 import com.autofleet.autofleetcloud.dtc.dto.DtcStatsResponse;
+import com.autofleet.autofleetcloud.common.response.ApiResult;
 import com.autofleet.autofleetcloud.dashboard.dto.*;
 import com.autofleet.autofleetcloud.dashboard.service.DashboardService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -65,5 +67,20 @@ public class DashboardController {
     public ResponseEntity<ApiResult<DtcStatsResponse>> getDtcStats() {
         log.info("DTC statistics requested");
         return ResponseEntity.ok(ApiResult.success("DTC stats retrieved", dashboardService.getDtcStats()));
+    }
+
+    // ===== NEW Endpoints =====
+    @Operation(summary = "Notification statistics")
+    @GetMapping("/notification-stats")
+    public ResponseEntity<ApiResult<NotificationStatsResponse>> getNotificationStats() {
+        log.info("Notification statistics requested");
+        return ResponseEntity.ok(ApiResult.success("Notification stats retrieved", dashboardService.getNotificationStats()));
+    }
+
+    @Operation(summary = "Maintenance statistics")
+    @GetMapping("/maintenance-stats")
+    public ResponseEntity<ApiResult<MaintenanceStatsResponse>> getMaintenanceStats() {
+        log.info("Maintenance statistics requested");
+        return ResponseEntity.ok(ApiResult.success("Maintenance stats retrieved", dashboardService.getMaintenanceStats()));
     }
 }

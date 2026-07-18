@@ -20,7 +20,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 @Configuration
 @EnableWebSecurity
-@EnableMethodSecurity   // Needed for @PreAuthorize
+@EnableMethodSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
 
@@ -32,7 +32,7 @@ public class SecurityConfig {
         http
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
-                        // ===== Public endpoints =====
+                        // ===== Public =====
                         .requestMatchers(
                                 "/api/v1/auth/**",
                                 "/swagger-ui/**",
@@ -54,11 +54,15 @@ public class SecurityConfig {
                         // ===== Alerts =====
                         .requestMatchers("/api/alerts/**").hasAnyRole("ADMIN", "USER")
 
-                        // ===== Dashboard (including /api/dashboard/**) =====
+                        // ===== Dashboard =====
                         .requestMatchers("/api/dashboard/**").hasAnyRole("ADMIN", "USER")
 
                         // ===== DTC =====
                         .requestMatchers("/api/dtc/**").hasAnyRole("ADMIN", "USER")
+
+                        // ===== NEW: Notifications and Maintenance =====
+                        .requestMatchers("/api/notifications/**").hasAnyRole("ADMIN", "USER")
+                        .requestMatchers("/api/maintenance/**").hasAnyRole("ADMIN", "USER")
 
                         .anyRequest().authenticated()
                 )
