@@ -23,6 +23,7 @@ import com.autofleet.autofleetcloud.telemetry.repository.TelemetryRepository;
 import com.autofleet.autofleetcloud.vehicle.repository.VehicleRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -50,8 +51,8 @@ public class DashboardService {
 
     // ===== Services =====
     private final DtcService dtcService;
-    private final NotificationService notificationService;   // NEW
-    private final MaintenanceService maintenanceService;     // NEW
+    private final NotificationService notificationService;
+    private final MaintenanceService maintenanceService;
 
     private User getCurrentUser() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -59,9 +60,12 @@ public class DashboardService {
                 .orElseThrow(() -> new RuntimeException("Authenticated user not found"));
     }
 
-    // ===== 1. Fleet Overview =====
+    // -------------------------------------------------------------------------
+    // 1. Fleet Overview (Cached)
+    // -------------------------------------------------------------------------
+    @Cacheable(value = "fleetOverview", key = "#root.methodName")
     public FleetOverviewResponse getFleetOverview() {
-        log.info("📊 Generating fleet overview");
+        log.info("📊 Generating fleet overview (cache miss)");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
 
@@ -72,8 +76,6 @@ public class DashboardService {
         long criticalAlerts = alertRepository.countByOwnerIdAndSeverityAndStatus(
                 userId, AlertSeverity.CRITICAL, AlertStatus.ACTIVE);
         long telemetryCount = telemetryRepository.countByOwnerId(userId);
-
-        // NEW: Add notification and maintenance counts
         long unreadNotifications = notificationService.countUnreadForUser(userId);
         long pendingMaintenance = maintenanceService.countPendingForUser(userId);
 
@@ -84,14 +86,17 @@ public class DashboardService {
                 .activeAlerts(activeAlerts)
                 .criticalAlerts(criticalAlerts)
                 .telemetryRecords(telemetryCount)
-                .unreadNotifications(unreadNotifications)        // NEW field (add to DTO)
-                .pendingMaintenance(pendingMaintenance)          // NEW field (add to DTO)
+                .unreadNotifications(unreadNotifications)
+                .pendingMaintenance(pendingMaintenance)
                 .build();
     }
 
-    // ===== 2. Telemetry Statistics =====
+    // -------------------------------------------------------------------------
+    // 2. Telemetry Statistics (Cached)
+    // -------------------------------------------------------------------------
+    @Cacheable(value = "telemetryStats", key = "#root.methodName")
     public TelemetryStatisticsResponse getTelemetryStatistics() {
-        log.info("📊 Calculating telemetry statistics");
+        log.info("📊 Calculating telemetry statistics (cache miss)");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
 
@@ -104,9 +109,12 @@ public class DashboardService {
                 .build();
     }
 
-    // ===== 3. Alert Statistics =====
+    // -------------------------------------------------------------------------
+    // 3. Alert Statistics (Cached)
+    // -------------------------------------------------------------------------
+    @Cacheable(value = "alertStats", key = "#root.methodName")
     public AlertStatisticsResponse getAlertStatistics() {
-        log.info("📊 Calculating alert statistics");
+        log.info("📊 Calculating alert statistics (cache miss)");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
 
@@ -124,9 +132,12 @@ public class DashboardService {
                 .build();
     }
 
-    // ===== 4. Vehicle Dashboard =====
+    // -------------------------------------------------------------------------
+    // 4. Vehicle Dashboard (cached per vehicleId)
+    // -------------------------------------------------------------------------
+    @Cacheable(value = "vehicleDashboard", key = "#vehicleId")
     public VehicleDashboardResponse getVehicleDashboard(String vehicleId) {
-        log.info("🚗 Generating dashboard for vehicle: {}", vehicleId);
+        log.info("🚗 Generating dashboard for vehicle: {} (cache miss)", vehicleId);
 
         User currentUser = getCurrentUser();
         log.info("🆔 Current user ID: {}", currentUser.getId());
@@ -196,7 +207,9 @@ public class DashboardService {
                 .build();
     }
 
-    // ===== 5. Recent Activity =====
+    // -------------------------------------------------------------------------
+    // 5. Recent Activity (not cached – always fresh)
+    // -------------------------------------------------------------------------
     public RecentActivityResponse getRecentActivity(int limit) {
         log.info("📋 Fetching recent activity (limit: {})", limit);
         User currentUser = getCurrentUser();
@@ -219,9 +232,12 @@ public class DashboardService {
                 .build();
     }
 
-    // ===== 6. DTC Statistics =====
+    // -------------------------------------------------------------------------
+    // 6. DTC Statistics (Cached)
+    // -------------------------------------------------------------------------
+    @Cacheable(value = "dtcStats", key = "#root.methodName")
     public DtcStatsResponse getDtcStats() {
-        log.info("📊 Calculating DTC statistics");
+        log.info("📊 Calculating DTC statistics (cache miss)");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
 
@@ -250,9 +266,12 @@ public class DashboardService {
                 .build();
     }
 
-    // ===== 7. Notification Statistics (NEW) =====
+    // -------------------------------------------------------------------------
+    // 7. Notification Statistics (Cached)
+    // -------------------------------------------------------------------------
+    @Cacheable(value = "notificationStats", key = "#root.methodName")
     public NotificationStatsResponse getNotificationStats() {
-        log.info("📊 Calculating notification statistics");
+        log.info("📊 Calculating notification statistics (cache miss)");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
 
@@ -281,9 +300,12 @@ public class DashboardService {
                 .build();
     }
 
-    // ===== 8. Maintenance Statistics (NEW) =====
+    // -------------------------------------------------------------------------
+    // 8. Maintenance Statistics (Cached)
+    // -------------------------------------------------------------------------
+    @Cacheable(value = "maintenanceStats", key = "#root.methodName")
     public MaintenanceStatsResponse getMaintenanceStats() {
-        log.info("📊 Calculating maintenance statistics");
+        log.info("📊 Calculating maintenance statistics (cache miss)");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
 

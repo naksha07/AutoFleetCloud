@@ -1,0 +1,11 @@
+.git
+.gitignore
+.mvn
+mvnw
+mvnw.cmd
+HELP.md
+LICENSE
+README.md
+target/
+*.log
+.DS_Store
