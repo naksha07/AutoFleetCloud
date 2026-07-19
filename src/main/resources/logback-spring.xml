@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+
+    <!--
+        This Logback configuration includes MDC fields (traceId, userId, clientIp, method,
+        path, action, vehicleId, status) in the console log pattern.
+        No external dependencies are required.
+    -->
+
+    <!-- Console Appender with MDC fields and color coding -->
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <!--
+                %X{key} prints the MDC value for the given key.
+                If the key is not set, it prints nothing (empty string).
+                The pattern includes standard date, level, thread, logger, and then MDC fields.
+            -->
+            <pattern>
+                %d{yyyy-MM-dd HH:mm:ss.SSS} %highlight(%-5level) [%thread] %cyan(%logger{36}) - [traceId=%X{traceId}] [userId=%X{userId}] [clientIp=%X{clientIp}] [method=%X{method}] [path=%X{path}] [action=%X{action}] [vehicleId=%X{vehicleId}] [status=%X{status}] %msg%n
+            </pattern>
+        </encoder>
+    </appender>
+
+    <!-- Set the root logger level to INFO and attach the CONSOLE appender -->
+    <root level="INFO">
+        <appender-ref ref="CONSOLE" />
+    </root>
+
+    <!-- You can adjust specific loggers if needed -->
+    <logger name="com.autofleet" level="DEBUG" />
+    <logger name="org.springframework.security" level="INFO" />
+    <logger name="org.hibernate.SQL" level="DEBUG" />
+    <logger name="org.hibernate.type.descriptor.sql.BasicBinder" level="TRACE" />
+
+</configuration>

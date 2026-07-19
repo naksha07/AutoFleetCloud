@@ -18,8 +18,7 @@ import com.autofleet.autofleetcloud.vehicle.repository.VehicleRepository;
 import com.autofleet.autofleetcloud.vehicle.service.VehicleService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Caching;
+import org.slf4j.MDC;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -47,113 +46,161 @@ public class TelemetryService {
                 .orElseThrow(() -> new RuntimeException("Authenticated user not found"));
     }
 
-    // ===== INGEST TELEMETRY WITH CACHE EVICTION =====
-    @Caching(evict = {
-            @CacheEvict(value = {"fleetOverview", "telemetryStats", "alertStats", "dtcStats", "notificationStats", "maintenanceStats"}, allEntries = true),
-            @CacheEvict(value = "vehicleDashboard", key = "#request.vehicleId")
-    })
+    // ===== MAIN TELEMETRY INGESTION WITH MDC CONTEXT =====
     @Transactional
     public TelemetryResponse ingestTelemetry(TelemetryRequest request) {
-        log.info("Ingesting telemetry for vehicleId: {}", request.getVehicleId());
+        // Add business context to MDC for this request
+        MDC.put("action", "TelemetryIngest");
+        MDC.put("vehicleId", request.getVehicleId());
 
-        // Rule 1: Vehicle must exist
-        Vehicle vehicle = vehicleRepository.findByVehicleId(request.getVehicleId())
-                .orElseThrow(() -> {
-                    log.error("Vehicle not found with vehicleId: {}", request.getVehicleId());
-                    return new VehicleNotFoundException("Vehicle not found with vehicleId: " + request.getVehicleId());
-                });
+        try {
+            log.info("Processing telemetry for vehicle: {}", request.getVehicleId());
 
-        // Rule 2: Current user must own the vehicle
-        User currentUser = getCurrentUser();
-        if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
-            log.warn("User {} attempted to access vehicle {} owned by {}",
-                    currentUser.getUsername(), request.getVehicleId(), vehicle.getOwner().getUsername());
-            throw new UnauthorizedVehicleAccessException(
-                    "You do not own this vehicle: " + request.getVehicleId());
+            // 1. Vehicle must exist
+            Vehicle vehicle = vehicleRepository.findByVehicleId(request.getVehicleId())
+                    .orElseThrow(() -> {
+                        log.error("Vehicle not found with vehicleId: {}", request.getVehicleId());
+                        return new VehicleNotFoundException("Vehicle not found with vehicleId: " + request.getVehicleId());
+                    });
+
+            // 2. Current user must own the vehicle
+            User currentUser = getCurrentUser();
+            if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
+                log.warn("User {} attempted to access vehicle {} owned by {}",
+                        currentUser.getUsername(), request.getVehicleId(), vehicle.getOwner().getUsername());
+                throw new UnauthorizedVehicleAccessException(
+                        "You do not own this vehicle: " + request.getVehicleId());
+            }
+
+            // 3. Save telemetry
+            Telemetry telemetry = telemetryMapper.toEntity(request, vehicle);
+            Telemetry saved = telemetryRepository.save(telemetry);
+            log.info("Telemetry saved with ID: {}", saved.getId());
+
+            // 4. Update vehicle status to ONLINE
+            vehicleService.updateVehicleStatusToOnline(request.getVehicleId());
+
+            // 5. Evaluate alerts
+            alertEngine.evaluateTelemetry(saved);
+
+            // 6. Evaluate DTCs
+            dtcEngine.evaluateTelemetry(saved);
+
+            // Set status to SUCCESS before returning
+            MDC.put("status", "SUCCESS");
+            log.info("Telemetry ingestion completed successfully for vehicle: {}", request.getVehicleId());
+
+            return telemetryMapper.toResponse(saved);
+
+        } catch (Exception e) {
+            MDC.put("status", "FAILURE");
+            log.error("Telemetry ingestion failed for vehicle: {}", request.getVehicleId(), e);
+            throw e;
+        } finally {
+            // Remove business-specific MDC keys to prevent context leakage across requests
+            MDC.remove("action");
+            MDC.remove("vehicleId");
+            MDC.remove("status");
         }
-
-        // Rule 3: Save telemetry
-        Telemetry telemetry = telemetryMapper.toEntity(request, vehicle);
-        Telemetry saved = telemetryRepository.save(telemetry);
-        log.info("Telemetry saved with ID: {}", saved.getId());
-
-        // Rule 4: Update vehicle status to ONLINE
-        vehicleService.updateVehicleStatusToOnline(request.getVehicleId());
-
-        // Rule 5: Evaluate alerts
-        alertEngine.evaluateTelemetry(saved);
-
-        // Rule 6: Evaluate DTCs
-        dtcEngine.evaluateTelemetry(saved);
-
-        return telemetryMapper.toResponse(saved);
     }
 
     // ===== GET LATEST TELEMETRY =====
     public LatestTelemetryResponse getLatestTelemetry(String vehicleId) {
-        log.debug("Fetching latest telemetry for vehicleId: {}", vehicleId);
-        Vehicle vehicle = vehicleRepository.findByVehicleId(vehicleId)
-                .orElseThrow(() -> new VehicleNotFoundException("Vehicle not found with vehicleId: " + vehicleId));
+        MDC.put("action", "GetLatestTelemetry");
+        MDC.put("vehicleId", vehicleId);
 
-        User currentUser = getCurrentUser();
-        if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
-            throw new UnauthorizedVehicleAccessException("You do not own this vehicle: " + vehicleId);
+        try {
+            log.debug("Fetching latest telemetry for vehicleId: {}", vehicleId);
+            Vehicle vehicle = vehicleRepository.findByVehicleId(vehicleId)
+                    .orElseThrow(() -> new VehicleNotFoundException("Vehicle not found with vehicleId: " + vehicleId));
+
+            User currentUser = getCurrentUser();
+            if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
+                throw new UnauthorizedVehicleAccessException("You do not own this vehicle: " + vehicleId);
+            }
+
+            Telemetry latest = telemetryRepository.findTopByVehicleOrderByTimestampDesc(vehicle)
+                    .orElseThrow(() -> new RuntimeException("No telemetry data for vehicle: " + vehicleId));
+
+            return telemetryMapper.toLatestResponse(latest);
+        } finally {
+            MDC.remove("action");
+            MDC.remove("vehicleId");
         }
-
-        Telemetry latest = telemetryRepository.findTopByVehicleOrderByTimestampDesc(vehicle)
-                .orElseThrow(() -> new RuntimeException("No telemetry data for vehicle: " + vehicleId));
-
-        return telemetryMapper.toLatestResponse(latest);
     }
 
     // ===== GET LATEST LOCATION =====
     public LocationResponse getLatestLocation(String vehicleId) {
-        log.debug("Fetching latest location for vehicleId: {}", vehicleId);
-        Vehicle vehicle = vehicleRepository.findByVehicleId(vehicleId)
-                .orElseThrow(() -> new VehicleNotFoundException("Vehicle not found with vehicleId: " + vehicleId));
+        MDC.put("action", "GetLatestLocation");
+        MDC.put("vehicleId", vehicleId);
 
-        User currentUser = getCurrentUser();
-        if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
-            throw new UnauthorizedVehicleAccessException("You do not own this vehicle: " + vehicleId);
+        try {
+            log.debug("Fetching latest location for vehicleId: {}", vehicleId);
+            Vehicle vehicle = vehicleRepository.findByVehicleId(vehicleId)
+                    .orElseThrow(() -> new VehicleNotFoundException("Vehicle not found with vehicleId: " + vehicleId));
+
+            User currentUser = getCurrentUser();
+            if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
+                throw new UnauthorizedVehicleAccessException("You do not own this vehicle: " + vehicleId);
+            }
+
+            Telemetry latest = telemetryRepository.findTopByVehicleOrderByTimestampDesc(vehicle)
+                    .orElseThrow(() -> new RuntimeException("No telemetry data for vehicle: " + vehicleId));
+
+            return telemetryMapper.toLocationResponse(latest);
+        } finally {
+            MDC.remove("action");
+            MDC.remove("vehicleId");
         }
-
-        Telemetry latest = telemetryRepository.findTopByVehicleOrderByTimestampDesc(vehicle)
-                .orElseThrow(() -> new RuntimeException("No telemetry data for vehicle: " + vehicleId));
-
-        return telemetryMapper.toLocationResponse(latest);
     }
 
     // ===== GET TELEMETRY HISTORY =====
     public Page<TelemetryResponse> getTelemetryHistory(String vehicleId, Pageable pageable) {
-        log.debug("Fetching telemetry history for vehicleId: {}, page: {}, size: {}",
-                vehicleId, pageable.getPageNumber(), pageable.getPageSize());
+        MDC.put("action", "GetTelemetryHistory");
+        MDC.put("vehicleId", vehicleId);
 
-        Vehicle vehicle = vehicleRepository.findByVehicleId(vehicleId)
-                .orElseThrow(() -> new VehicleNotFoundException("Vehicle not found with vehicleId: " + vehicleId));
+        try {
+            log.debug("Fetching telemetry history for vehicleId: {}, page: {}, size: {}",
+                    vehicleId, pageable.getPageNumber(), pageable.getPageSize());
 
-        User currentUser = getCurrentUser();
-        if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
-            throw new UnauthorizedVehicleAccessException("You do not own this vehicle: " + vehicleId);
+            Vehicle vehicle = vehicleRepository.findByVehicleId(vehicleId)
+                    .orElseThrow(() -> new VehicleNotFoundException("Vehicle not found with vehicleId: " + vehicleId));
+
+            User currentUser = getCurrentUser();
+            if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
+                throw new UnauthorizedVehicleAccessException("You do not own this vehicle: " + vehicleId);
+            }
+
+            return telemetryRepository.findAllByVehicleOrderByTimestampDesc(vehicle, pageable)
+                    .map(telemetryMapper::toResponse);
+        } finally {
+            MDC.remove("action");
+            MDC.remove("vehicleId");
         }
-
-        return telemetryRepository.findAllByVehicleOrderByTimestampDesc(vehicle, pageable)
-                .map(telemetryMapper::toResponse);
     }
 
     // ===== GET TELEMETRY HISTORY BETWEEN DATES =====
     public Page<TelemetryResponse> getTelemetryHistoryBetweenDates(
             String vehicleId, LocalDateTime start, LocalDateTime end, Pageable pageable) {
-        log.debug("Fetching telemetry history between {} and {} for vehicleId: {}", start, end, vehicleId);
+        MDC.put("action", "GetTelemetryHistoryByDate");
+        MDC.put("vehicleId", vehicleId);
 
-        Vehicle vehicle = vehicleRepository.findByVehicleId(vehicleId)
-                .orElseThrow(() -> new VehicleNotFoundException("Vehicle not found with vehicleId: " + vehicleId));
+        try {
+            log.debug("Fetching telemetry history between {} and {} for vehicleId: {}", start, end, vehicleId);
 
-        User currentUser = getCurrentUser();
-        if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
-            throw new UnauthorizedVehicleAccessException("You do not own this vehicle: " + vehicleId);
+            Vehicle vehicle = vehicleRepository.findByVehicleId(vehicleId)
+                    .orElseThrow(() -> new VehicleNotFoundException("Vehicle not found with vehicleId: " + vehicleId));
+
+            User currentUser = getCurrentUser();
+            if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
+                throw new UnauthorizedVehicleAccessException("You do not own this vehicle: " + vehicleId);
+            }
+
+            return telemetryRepository.findTelemetryBetweenDates(vehicle, start, end, pageable)
+                    .map(telemetryMapper::toResponse);
+        } finally {
+            MDC.remove("action");
+            MDC.remove("vehicleId");
         }
-
-        return telemetryRepository.findTelemetryBetweenDates(vehicle, start, end, pageable)
-                .map(telemetryMapper::toResponse);
     }
 }
