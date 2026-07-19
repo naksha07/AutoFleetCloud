@@ -1,13 +1,18 @@
 server:
-  port: 8080                     # <-- Forces container to listen on 8080
+  port: 8080                     # Forces container to listen on 8080 (host port 8080 maps here)
 
 spring:
+  # ===== DATABASE =====
   datasource:
     url: jdbc:postgresql://postgres:5432/autofleet_db
     username: postgres
     password: postgres
     driver-class-name: org.postgresql.Driver
+    hikari:
+      connection-timeout: 20000
+      maximum-pool-size: 5
 
+  # ===== JPA =====
   jpa:
     hibernate:
       ddl-auto: update
@@ -16,24 +21,52 @@ spring:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
         format_sql: true
+        jdbc:
+          lob:
+            non_contextual_creation: true
+    open-in-view: false          # Disabled for production best practice
+
+  # ===== REDIS CACHE =====
+  cache:
+    type: redis                  # Forces Spring to use Redis as the cache store
+    redis:
+      cache-null-values: false   # Do not cache null values
+      time-to-live: 30000ms      # 30 seconds (matches CacheConfig TTL)
 
   data:
     redis:
-      host: redis                # Redis service name in docker-compose
+      host: redis                # Docker service name (inside Compose network)
       port: 6379
+      timeout: 10000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 0
 
-  cache:
-    type: redis                  # Use Redis as the cache store
+  # ===== REDIS (legacy property – used as fallback) =====
+  redis:
+    host: redis
+    port: 6379
+    timeout: 10000ms
 
+# ===== ACTUATOR =====
 management:
   endpoints:
     web:
       exposure:
-        include: "*"             # Expose all Actuator endpoints (health, metrics, info, etc.)
+        include: "*"             # Expose all Actuator endpoints
   endpoint:
     health:
       show-details: always
+    metrics:
+      enabled: true
+  metrics:
+    export:
+      simple:
+        enabled: true
 
+# ===== CUSTOM INFO =====
 info:
   app:
     name: AutoFleetCloud
@@ -41,7 +74,17 @@ info:
     description: Connected Vehicle Platform
     spring-boot-version: 3.4.2
 
+# ===== LOGGING =====
 logging:
   level:
+    # Cache and Redis debugging
     org.springframework.cache: DEBUG
     org.springframework.data.redis: DEBUG
+    io.lettuce.core: DEBUG
+    # Application logs
+    com.autofleet: DEBUG
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
+

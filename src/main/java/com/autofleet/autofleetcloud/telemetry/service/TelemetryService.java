@@ -18,6 +18,8 @@ import com.autofleet.autofleetcloud.vehicle.repository.VehicleRepository;
 import com.autofleet.autofleetcloud.vehicle.service.VehicleService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -45,16 +47,23 @@ public class TelemetryService {
                 .orElseThrow(() -> new RuntimeException("Authenticated user not found"));
     }
 
+    // ===== INGEST TELEMETRY WITH CACHE EVICTION =====
+    @Caching(evict = {
+            @CacheEvict(value = {"fleetOverview", "telemetryStats", "alertStats", "dtcStats", "notificationStats", "maintenanceStats"}, allEntries = true),
+            @CacheEvict(value = "vehicleDashboard", key = "#request.vehicleId")
+    })
     @Transactional
     public TelemetryResponse ingestTelemetry(TelemetryRequest request) {
         log.info("Ingesting telemetry for vehicleId: {}", request.getVehicleId());
 
+        // Rule 1: Vehicle must exist
         Vehicle vehicle = vehicleRepository.findByVehicleId(request.getVehicleId())
                 .orElseThrow(() -> {
                     log.error("Vehicle not found with vehicleId: {}", request.getVehicleId());
                     return new VehicleNotFoundException("Vehicle not found with vehicleId: " + request.getVehicleId());
                 });
 
+        // Rule 2: Current user must own the vehicle
         User currentUser = getCurrentUser();
         if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
             log.warn("User {} attempted to access vehicle {} owned by {}",
@@ -63,13 +72,18 @@ public class TelemetryService {
                     "You do not own this vehicle: " + request.getVehicleId());
         }
 
+        // Rule 3: Save telemetry
         Telemetry telemetry = telemetryMapper.toEntity(request, vehicle);
         Telemetry saved = telemetryRepository.save(telemetry);
         log.info("Telemetry saved with ID: {}", saved.getId());
 
+        // Rule 4: Update vehicle status to ONLINE
         vehicleService.updateVehicleStatusToOnline(request.getVehicleId());
 
+        // Rule 5: Evaluate alerts
         alertEngine.evaluateTelemetry(saved);
+
+        // Rule 6: Evaluate DTCs
         dtcEngine.evaluateTelemetry(saved);
 
         return telemetryMapper.toResponse(saved);

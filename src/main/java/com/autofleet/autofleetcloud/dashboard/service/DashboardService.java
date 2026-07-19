@@ -60,12 +60,10 @@ public class DashboardService {
                 .orElseThrow(() -> new RuntimeException("Authenticated user not found"));
     }
 
-    // -------------------------------------------------------------------------
-    // 1. Fleet Overview (Cached)
-    // -------------------------------------------------------------------------
+    // ===== FLEET OVERVIEW (CACHED) =====
     @Cacheable(value = "fleetOverview", key = "#root.methodName")
     public FleetOverviewResponse getFleetOverview() {
-        log.info("📊 Generating fleet overview (cache miss)");
+        log.info("📊 Executing getFleetOverview() – method called (cache miss)");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
 
@@ -91,12 +89,10 @@ public class DashboardService {
                 .build();
     }
 
-    // -------------------------------------------------------------------------
-    // 2. Telemetry Statistics (Cached)
-    // -------------------------------------------------------------------------
+    // ===== TELEMETRY STATISTICS (CACHED) =====
     @Cacheable(value = "telemetryStats", key = "#root.methodName")
     public TelemetryStatisticsResponse getTelemetryStatistics() {
-        log.info("📊 Calculating telemetry statistics (cache miss)");
+        log.info("📊 Executing getTelemetryStatistics() – method called (cache miss)");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
 
@@ -109,12 +105,10 @@ public class DashboardService {
                 .build();
     }
 
-    // -------------------------------------------------------------------------
-    // 3. Alert Statistics (Cached)
-    // -------------------------------------------------------------------------
+    // ===== ALERT STATISTICS (CACHED) =====
     @Cacheable(value = "alertStats", key = "#root.methodName")
     public AlertStatisticsResponse getAlertStatistics() {
-        log.info("📊 Calculating alert statistics (cache miss)");
+        log.info("📊 Executing getAlertStatistics() – method called (cache miss)");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
 
@@ -132,29 +126,18 @@ public class DashboardService {
                 .build();
     }
 
-    // -------------------------------------------------------------------------
-    // 4. Vehicle Dashboard (cached per vehicleId)
-    // -------------------------------------------------------------------------
+    // ===== VEHICLE DASHBOARD (CACHED PER VEHICLE) =====
     @Cacheable(value = "vehicleDashboard", key = "#vehicleId")
     public VehicleDashboardResponse getVehicleDashboard(String vehicleId) {
-        log.info("🚗 Generating dashboard for vehicle: {} (cache miss)", vehicleId);
+        log.info("🚗 Executing getVehicleDashboard({}) – method called (cache miss)", vehicleId);
 
         User currentUser = getCurrentUser();
-        log.info("🆔 Current user ID: {}", currentUser.getId());
-
         Vehicle vehicle = vehicleRepository.findByVehicleId(vehicleId)
-                .orElseThrow(() -> {
-                    log.error("❌ Vehicle not found with vehicleId: {}", vehicleId);
-                    return new RuntimeException("Vehicle not found: " + vehicleId);
-                });
-        log.info("🚗 Vehicle found: ID={}, Owner ID={}", vehicle.getId(), vehicle.getOwner().getId());
+                .orElseThrow(() -> new RuntimeException("Vehicle not found: " + vehicleId));
 
         if (!vehicle.getOwner().getId().equals(currentUser.getId())) {
-            log.error("❌ Ownership mismatch! Current user ID: {}, Vehicle owner ID: {}",
-                    currentUser.getId(), vehicle.getOwner().getId());
             throw new RuntimeException("You don't own this vehicle");
         }
-        log.info("✅ Ownership verified");
 
         Long vehiclePk = vehicle.getId();
 
@@ -186,7 +169,6 @@ public class DashboardService {
                 .stream()
                 .map(dtcMapper::toResponse)
                 .collect(Collectors.toList());
-        log.info("📋 Found {} active DTCs for vehicle {}", activeDtcs.size(), vehicleId);
 
         // ---- Statistics ----
         TelemetryStatisticsResponse stats = TelemetryStatisticsResponse.builder()
@@ -207,11 +189,9 @@ public class DashboardService {
                 .build();
     }
 
-    // -------------------------------------------------------------------------
-    // 5. Recent Activity (not cached – always fresh)
-    // -------------------------------------------------------------------------
+    // ===== RECENT ACTIVITY (NOT CACHED – ALWAYS FRESH) =====
     public RecentActivityResponse getRecentActivity(int limit) {
-        log.info("📋 Fetching recent activity (limit: {})", limit);
+        log.info("📋 Executing getRecentActivity() – not cached");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
         Pageable pageable = PageRequest.of(0, limit);
@@ -232,12 +212,10 @@ public class DashboardService {
                 .build();
     }
 
-    // -------------------------------------------------------------------------
-    // 6. DTC Statistics (Cached)
-    // -------------------------------------------------------------------------
+    // ===== DTC STATISTICS (CACHED) =====
     @Cacheable(value = "dtcStats", key = "#root.methodName")
     public DtcStatsResponse getDtcStats() {
-        log.info("📊 Calculating DTC statistics (cache miss)");
+        log.info("📊 Executing getDtcStats() – method called (cache miss)");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
 
@@ -254,7 +232,6 @@ public class DashboardService {
                 userId, AlertSeverity.LOW, DtcStatus.OPEN);
 
         long total = active + resolved;
-
         return DtcStatsResponse.builder()
                 .active(active)
                 .resolved(resolved)
@@ -266,12 +243,10 @@ public class DashboardService {
                 .build();
     }
 
-    // -------------------------------------------------------------------------
-    // 7. Notification Statistics (Cached)
-    // -------------------------------------------------------------------------
+    // ===== NOTIFICATION STATISTICS (CACHED) =====
     @Cacheable(value = "notificationStats", key = "#root.methodName")
     public NotificationStatsResponse getNotificationStats() {
-        log.info("📊 Calculating notification statistics (cache miss)");
+        log.info("📊 Executing getNotificationStats() – method called (cache miss)");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
 
@@ -288,7 +263,6 @@ public class DashboardService {
                 userId, NotificationPriority.LOW, NotificationStatus.UNREAD);
 
         long total = unread + read;
-
         return NotificationStatsResponse.builder()
                 .unread(unread)
                 .read(read)
@@ -300,12 +274,10 @@ public class DashboardService {
                 .build();
     }
 
-    // -------------------------------------------------------------------------
-    // 8. Maintenance Statistics (Cached)
-    // -------------------------------------------------------------------------
+    // ===== MAINTENANCE STATISTICS (CACHED) =====
     @Cacheable(value = "maintenanceStats", key = "#root.methodName")
     public MaintenanceStatsResponse getMaintenanceStats() {
-        log.info("📊 Calculating maintenance statistics (cache miss)");
+        log.info("📊 Executing getMaintenanceStats() – method called (cache miss)");
         User currentUser = getCurrentUser();
         Long userId = currentUser.getId();
 
@@ -320,5 +292,12 @@ public class DashboardService {
                 .overdue(overdue)
                 .total(total)
                 .build();
+    }
+
+    // ===== TEST CACHE METHOD (FOR DEBUGGING) =====
+    @Cacheable("testCache")
+    public String testCache() {
+        log.info("🔥 testCache called – should be cached");
+        return "Hello from cache!";
     }
 }
