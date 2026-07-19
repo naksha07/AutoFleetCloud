@@ -37,4 +37,6 @@ public interface VehicleRepository extends JpaRepository<Vehicle, Long> {
 
     @Query("SELECT v FROM Vehicle v WHERE v.owner.id = :userId")
     List<Vehicle> findAllByOwnerId(@Param("userId") Long userId);
+
+    long countAllByStatus(VehicleStatus status);
 }
