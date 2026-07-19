@@ -1,18 +1,19 @@
+# ====================================
+#   AutoFleet Cloud – Docker Profile
+# ====================================
+
 server:
-  port: 8080                     # Forces container to listen on 8080 (host port 8080 maps here)
+  port: 8080
 
 spring:
-  # ===== DATABASE =====
+  # ===== Datasource (PostgreSQL container) =====
   datasource:
     url: jdbc:postgresql://postgres:5432/autofleet_db
     username: postgres
     password: postgres
     driver-class-name: org.postgresql.Driver
-    hikari:
-      connection-timeout: 20000
-      maximum-pool-size: 5
 
-  # ===== JPA =====
+  # ===== JPA / Hibernate =====
   jpa:
     hibernate:
       ddl-auto: update
@@ -21,70 +22,67 @@ spring:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
         format_sql: true
-        jdbc:
-          lob:
-            non_contextual_creation: true
-    open-in-view: false          # Disabled for production best practice
 
-  # ===== REDIS CACHE =====
+  # ===== Redis (if caching is enabled) =====
   cache:
-    type: redis                  # Forces Spring to use Redis as the cache store
-    redis:
-      cache-null-values: false   # Do not cache null values
-      time-to-live: 30000ms      # 30 seconds (matches CacheConfig TTL)
-
+    type: redis
   data:
     redis:
-      host: redis                # Docker service name (inside Compose network)
+      host: redis
       port: 6379
-      timeout: 10000ms
-      lettuce:
-        pool:
-          max-active: 8
-          max-idle: 8
-          min-idle: 0
 
-  # ===== REDIS (legacy property – used as fallback) =====
-  redis:
-    host: redis
-    port: 6379
-    timeout: 10000ms
-
-# ===== ACTUATOR =====
+# ===== Spring Boot Actuator =====
 management:
   endpoints:
     web:
       exposure:
-        include: "*"             # Expose all Actuator endpoints
+        include: "*"
   endpoint:
     health:
       show-details: always
-    metrics:
+      show-components: true
+  info:
+    env:
       enabled: true
-  metrics:
-    export:
-      simple:
-        enabled: true
+    java:
+      enabled: true
+    os:
+      enabled: true
 
-# ===== CUSTOM INFO =====
-info:
-  app:
-    name: AutoFleetCloud
-    version: 0.0.1-SNAPSHOT
-    description: Connected Vehicle Platform
-    spring-boot-version: 3.4.2
-
-# ===== LOGGING =====
+# ===== Logging =====
 logging:
   level:
-    # Cache and Redis debugging
-    org.springframework.cache: DEBUG
-    org.springframework.data.redis: DEBUG
-    io.lettuce.core: DEBUG
-    # Application logs
-    com.autofleet: DEBUG
     org.hibernate.SQL: DEBUG
     org.hibernate.type.descriptor.sql.BasicBinder: TRACE
-  pattern:
-    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
+    org.springframework.security: INFO
+    com.autofleet: DEBUG
+    org.springframework.cache: DEBUG
+    org.springframework.data.redis: DEBUG
 
+# ===== Swagger / OpenAPI =====
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+# ===== JWT =====
+jwt:
+  secret: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
+  expiration: 86400000
+
+# ===== Alert Rules =====
+autofleet:
+  alerts:
+    overspeed-threshold: 120
+    engine-temp-threshold: 105
+    low-fuel-threshold: 15
+    low-battery-threshold: 20
+    high-rpm-threshold: 6000
+
+# ===== Info =====
+info:
+  app:
+    name: AutoFleet Cloud
+    version: 1.0.0
+    description: Connected Vehicle Platform
